@@ -1,6 +1,6 @@
 # Pomodoro Timer
 
-A clean, beginner-friendly Pomodoro Timer built with **vanilla HTML, CSS, and JavaScript**.  
+A clean, beginner-friendly Pomodoro Timer built with **HTML, CSS, and JavaScript**.  
 Designed to help you stay focused, track study sessions, and visualize progress with animations and statistics.
 
 ---
