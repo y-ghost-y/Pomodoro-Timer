@@ -1,0 +1,1469 @@
+<!--
+Pomodoro Timer - Single File Application
+
+Features:
+- Customizable study/break/long break durations
+- Session tracking with cycle counting
+- Study log with search and statistics (Today/Month/All-Time)
+- Keyboard shortcuts (Space, S, E, Arrow keys)
+- Light/Dark theme support
+- Audio notifications with volume control
+- Progress bar and animated timer screen
+- LocalStorage persistence
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pomodoro Timer</title>
+  <style>
+    /* ======= Basic reset & layout ======= */
+    :root{
+      --bg: #FAFDFF;
+      --card: #E9EEF4;
+      --accent: #486089;
+      --accent-2: #98AFDC;
+      --text: #131625;
+      --muted: #6B7280;
+      --glass: rgba(255,255,255,0.6);
+      --progress-study: #00326B;
+      --progress-break: #689FD9;
+      --icon-color: #131625;
+    }
+    [data-theme="dark"]{
+      --bg: #000305;
+      --card: #0F1724;
+      --accent: #768EB7;
+      --accent-2: #233A67;
+      --text: #DADDEC;
+      --muted: #9AA7B2;
+      --glass: rgba(255,255,255,0.04);
+      --progress-study: #94C6FF;
+      --progress-break: #265C97;
+      --icon-color:#DADDEC;
+
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{font-family:Inter,Segoe UI,Arial; margin:0; background:var(--bg); color:var(--text); display:flex; align-items:flex-start; justify-content:center; padding:24px}
+    .app{width:980px; max-width:95%;}
+    /* header supports two layouts:
+       - default: row layout with title left and tabs right
+       - .home: stacked/centered layout for the homepage
+     */
+    header.site-header{display:flex; align-items:center; justify-content:space-between; flex-direction:row; margin-bottom:18px; position:relative}
+    header.site-header.home{flex-direction:column; justify-content:center; margin-bottom:12px}
+    /* hide tabs when header is in the homepage stacked layout */
+    header.site-header.home .tabs{display:none}
+    h1{margin:4px 0 8px 0; font-size:2rem; text-align:center}
+
+    /* ======= Tabs ======= */
+    /* Tabs are visible in the default header layout. When header has the .home
+       class they are hidden (see header.site-header.home below). */
+    .tabs{display:flex; gap:8px}
+    .tab{padding:10px 14px; background:var(--card); border-radius:8px; box-shadow:0 1px 0 rgba(0,0,0,0.03); cursor:pointer}
+    .tab.inactive{opacity:0.6}
+
+    /* ======= Hamburger Menu ======= */
+    .hamburger{display:none; background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--text); padding:10px}
+    .mobile-menu{display:none; position:absolute; top:100%; right:0; background:var(--card); border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.1); z-index:10; min-width:200px}
+    .mobile-menu.open{display:block}
+    .mobile-tab{padding:12px 16px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.05)}
+    .mobile-tab:last-child{border-bottom:none}
+    .mobile-tab:hover{background:rgba(0,0,0,0.05)}
+    .mobile-tab.inactive{opacity:0.6}
+
+    /* ======= Card container ======= */
+    .card{background:var(--card); border-radius:12px; padding:18px; box-shadow:0 6px 24px rgba(2,6,23,0.06)}
+    .row{display:flex; gap:12px}
+
+    /* ======= Home ======= */
+    .home-buttons{display:flex; gap:12px; margin-top:12px; justify-content:center; flex-wrap:wrap}
+    .btn{background:linear-gradient(45deg,var(--accent),var(--accent-2)); color:white; border:none; padding:10px 14px; border-radius:8px; cursor:pointer}
+    .btn.ghost{background:transparent; color:var(--text); border:1px solid rgba(0,0,0,0.06)}
+
+    /* ======= Form / New Session ======= */
+    form .field{margin-bottom:12px}
+    label{display:block; font-size:0.95rem; margin-bottom:6px}
+    input[type="number"], input[type="text"]{padding:8px; width:100%; border-radius:6px; border:1px solid #e6e9ef}
+    .slider{display:flex; align-items:center; gap:10px}
+    input[type=range]{width:100%}
+    .muted{color:var(--muted); font-size:0.9rem}
+
+    /* ======= Timer Screen ======= */
+    .timer-big{font-size:3.2rem; font-weight:600; margin:12px 0}
+    .subtitle{font-size:1.05rem; color:var(--muted)}
+    .progress-wrap{display:flex; align-items:center; gap:12px}
+    .progress{flex:1; height:14px; background:linear-gradient(90deg,#0000, #0000); border-radius:999px; position:relative; overflow:hidden}
+    .bar{position:absolute; left:0; top:0; height:100%; width:0%; background-color:var(--progress-study); transition: width 600ms linear, background-color 300ms ease; will-change: width, background-color}
+    .cycle-indicator{min-width:120px; text-align:center}
+    .controls{display:flex; gap:10px; margin-top:12px}
+
+    /* ======= Session Save / Log ======= */
+    .log-list{display:flex; flex-direction:column; gap:10px}
+    .log-item{display:flex; gap:12px; align-items:flex-start; padding:10px; border-radius:8px; background:var(--glass)}
+    .log-icon{width:56px; height:56px; display:flex; align-items:center; justify-content:center; border-radius:8px; background:linear-gradient(45deg,var(--accent),var(--accent-2)); color:var(--icon-color);}
+    .log-icon svg {width:100%; height:100%;object-fit:contain; color:var(--icon-color);}
+    .log-right{flex:1}
+    .small{font-size:0.9rem}
+
+    /* ======= Settings ======= */
+    .theme-preview{display:inline-block; width:46px; height:28px; border-radius:6px; vertical-align:middle}
+    .info-icon{display:inline-block; width:18px; height:18px; border-radius:50%; background:var(--muted); color:var(--bg); text-align:center; line-height:18px; font-size:0.75rem; cursor:help; margin-left:6px; position:relative}
+    .info-icon:hover::after{content:attr(data-tooltip); position:absolute; bottom:100%; left:50%; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:8px 12px; border-radius:6px; white-space:nowrap; font-size:0.85rem; margin-bottom:5px; z-index:100; box-shadow:0 2px 8px rgba(0,0,0,0.2)}
+    .pulse{animation:pulse-effect 0.3s ease-out}
+    @keyframes pulse-effect{0%{transform:scale(1)} 50%{transform:scale(1.05)} 100%{transform:scale(1)}}
+    .switch{position:relative; display:inline-block; width:50px; height:24px}
+    .switch input{opacity:0; width:0; height:0}
+    .slider-switch{position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background-color:#ccc; transition:0.3s; border-radius:24px}
+    .slider-switch:before{position:absolute; content:""; height:18px; width:18px; left:3px; bottom:3px; background-color:white; transition:0.3s; border-radius:50%}
+    input:checked + .slider-switch{background:linear-gradient(45deg,var(--accent),var(--accent-2))}
+    input:checked + .slider-switch:before{transform:translateX(26px)}
+
+    /* ======= Modal for log details ======= */
+    .modal{position:fixed; z-index:1000; left:0; top:0; width:100%; height:100%; background-color:rgba(0,0,0,0.5); display:none}
+    .modal-content{background-color:var(--card); margin:5% auto; padding:0; border-radius:12px; width:90%; max-width:600px; max-height:85vh; display:flex; flex-direction:column; overflow:hidden}
+    .modal-header{padding:20px; padding-bottom:12px; border-bottom:1px solid var(--glass); flex-shrink:0}
+    .modal-body{padding:20px; overflow-y:auto; flex:1; min-height:0; -webkit-overflow-scrolling:touch; scrollbar-width:auto; scrollbar-color:auto}
+    .close{color:var(--text); float:right; font-size:28px; font-weight:bold; cursor:pointer; line-height:1}
+    .close:hover{color:var(--accent)}
+    .stats-tabs{display:flex; gap:8px; margin-bottom:16px; border-bottom:2px solid var(--glass)}
+    .stats-tab{padding:8px 16px; cursor:pointer; border-radius:8px 8px 0 0; background:transparent; color:var(--muted); transition:all 0.2s}
+    .stats-tab.active{background:var(--glass); color:var(--accent); font-weight:600}
+    .stats-tab:hover{background:var(--glass)}
+    .stats-section{display:none}
+    .stats-section.active{display:block}
+
+    /* ======= Responsive tweaks ======= */
+    @media (max-width:700px){ 
+      .row{flex-direction:column} 
+      .cycle-indicator{min-width:unset} 
+      .tabs{display:none} 
+      .hamburger{display:block} 
+      header.site-header.home .hamburger{display:none}
+    }
+  </style>
+</head>
+<body data-theme="light">
+  <div class="app">
+    <header class="site-header">
+      <h1>Pomodoro Timer</h1>
+      <button id="hamburger" class="hamburger">☰</button>
+      <div class="tabs" id="tabs">
+        <div class="tab" data-tab="home">Home</div>
+        <div class="tab" data-tab="new">New Study Session</div>
+        <div class="tab" data-tab="log">Study Log</div>
+        <div class="tab" data-tab="settings">Settings</div>
+      </div>
+      <div id="mobile-menu" class="mobile-menu">
+        <div class="mobile-tab" data-tab="home">Home</div>
+        <div class="mobile-tab" data-tab="new">New Study Session</div>
+        <div class="mobile-tab" data-tab="log">Study Log</div>
+        <div class="mobile-tab" data-tab="settings">Settings</div>
+      </div>
+    </header>
+
+    <!-- Main area: we keep multiple sections and show/hide them -->
+    <main>
+      <!-- ===== HOME ===== -->
+      <section class="card" id="home-screen">
+          <!-- Home: keep the title clear and buttons centered under it -->
+          <div class="home-buttons" style="margin-top:6px">
+          <button class="btn" id="new-session-btn">New Study Session</button>
+          <button class="btn ghost" id="open-log-btn">Study Log</button>
+          <button class="btn ghost" id="open-settings-btn">Settings</button>
+        </div>
+      </section>
+
+      <!-- ===== NEW STUDY SESSION ===== -->
+      <section class="card" id="new-session-screen" style="display:none; margin-top:12px">
+        <h2>New Study Session</h2>
+        <form id="new-session-form">
+          <div class="field">
+            <label>Study Time</label>
+            <div class="slider">
+              <input id="study-time-range" type="range" min="5" max="180" step="1" value="25">
+              <div style="width:70px; text-align:right"><span id="study-time-display">25 min</span></div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Break Time</label>
+            <div class="slider">
+              <input id="break-time-range" type="range" min="1" max="60" step="1" value="5">
+              <div style="width:70px; text-align:right"><span id="break-time-display">5 min</span></div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Number of Cycles</label>
+            <input id="cycles-input" type="number" min="1" value="4">
+            <div class="muted">If you enter more than 4 cycles, a Long Break field will appear.</div>
+          </div>
+          <div class="field" id="long-break-field" style="display:none">
+            <label>Long Break</label>
+            <div class="slider">
+              <input id="long-break-range" type="range" min="1" max="240" step="1" value="15">
+              <div style="width:70px; text-align:right"><span id="long-break-display">15 min</span></div>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px; margin-top:10px">
+            <button class="btn" id="start-session" type="button">Start</button>
+            <button class="btn ghost" id="cancel-session" type="button">Cancel</button>
+            <button class="btn ghost" id="restore-defaults" type="button">Restore Defaults</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- ===== TIMER SCREEN ===== -->
+      <section class="card" id="timer-screen" style="display:none; margin-top:12px">
+        <div style="display:flex; justify-content:space-between; align-items:center">
+          <div>
+            <h2 id="timer-title">Study Session in Progress</h2>
+            <div class="subtitle" id="timer-subtitle">Time to Study!</div>
+          </div>
+          <!-- Tabs-locked note removed: keeping popup alert only to avoid UI repetition -->
+        </div>
+
+        <div style="margin-top:12px" class="progress-wrap">
+          <div class="cycle-indicator" id="cycle-indicator">Cycle 1 / 4</div>
+          <div class="progress" aria-hidden="true">
+            <div class="bar" id="progress-bar"></div>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px">
+          <div>
+            <div class="timer-big" id="countdown">25:00</div>
+            <!-- Elapsed stats (hidden by default visually) recorded for log and optionally shown here -->
+            <!-- elapsed-stats is kept in the DOM for logging and internal state but hidden from the timer UI -->
+            <div id="elapsed-stats" class="muted small" style="display:none; margin-top:6px" aria-hidden="true"></div>
+          </div>
+          <div style="text-align:center">
+            <img id="anim-frame" style="width: min(30vw, 200px); height: min(30vw, 200px); border-radius:12px; background:var(--glass); object-fit:contain; display:block;">
+          </div>
+        </div>
+
+        <div class="controls">
+          <button class="btn" id="start-pause">Start</button>
+          <button class="btn ghost" id="skip">Skip to next</button>
+          <button class="btn ghost" id="end-session">End Session</button>
+        </div>
+      </section>
+
+      <!-- ===== SESSION SAVE SCREEN ===== -->
+      <section class="card" id="save-screen" style="display:none; margin-top:12px">
+        <h2 id="save-title">Save Study Session</h2>
+        <div class="field">
+          <label>Name (required)</label>
+          <input id="save-name" type="text">
+          <div class="muted small" id="save-name-error" style="display:none; color:#ff6b6b">Name required</div>
+        </div>
+        <div class="field">
+          <label>Description (optional)</label>
+          <textarea id="save-desc" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label>Icon</label>
+          <div style="display:flex; gap:8px; align-items:center">
+            <button id="icon-prev" class="btn ghost" type="button">◀</button>
+            <div id="icon-preview" class="log-icon"></div>
+            <button id="icon-next" class="btn ghost" type="button">▶</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button class="btn" id="save-session-btn">Save</button>
+          <button class="btn ghost" id="resume-session-btn" type="button">Resume Session</button>
+          <button class="btn ghost" id="discard-session-btn" type="button">Discard</button>
+        </div>
+      </section>
+
+      <!-- ===== STUDY LOG ===== -->
+      <section class="card" id="log-screen" style="display:none; margin-top:12px">
+        <h2>Study Log</h2>
+        <div style="margin:8px 0; display:flex; gap:8px; align-items:center">
+          <input id="log-search" type="text" placeholder="Search by title..." style="flex:1; padding:8px; border-radius:8px; border:1px solid #e6e9ef">
+          <button class="btn ghost" id="stats-btn" type="button">Study Statistics</button>
+        </div>
+        <div class="log-list" id="log-list">
+          <!-- entries added dynamically -->
+        </div>
+      </section>
+
+      <!-- ===== SETTINGS ===== -->
+      <section class="card" id="settings-screen" style="display:none; margin-top:12px">
+        <h2>Settings</h2>
+        <div class="field">
+          <label>Color Theme</label>
+          <div style="display:flex; gap:10px; align-items:center">
+            <button id="theme-prev" class="btn ghost" type="button">◀</button>
+            <span id="theme-name" style="min-width:80px; text-align:center; font-weight:500">Light</span>
+            <button id="theme-next" class="btn ghost" type="button">▶</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Volume / Sound (0-100)</label>
+          <div class="slider">
+            <input id="volume-range" type="range" min="0" max="100" step="1" value="60">
+            <div style="width:70px; text-align:right"><span id="volume-display">60%</span></div>
+          </div>
+        </div>
+        <div class="field">
+          <div style="display:flex; align-items:center; gap:10px">
+            <span>Enable/Disable Shortcuts</span>
+            <label class="switch">
+              <input id="shortcuts-toggle" type="checkbox" checked>
+              <span class="slider-switch"></span>
+            </label>
+            <span class="info-icon" data-tooltip="Space: Play/Pause • S: Skip • E: End • Arrows: Navigate tabs">i</span>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px">
+          <button class="btn" id="save-settings">Save</button>
+          <button class="btn ghost" id="cancel-settings">Cancel</button>
+          <button class="btn ghost" id="reset-settings">Reset</button>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="log-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span class="close">&times;</span>
+        <h2 id="modal-title"></h2>
+      </div>
+      <div class="modal-body" id="modal-details"></div>
+    </div>
+  </div>
+
+  <audio id="ding" src="assets/sounds/ding.mp3" preload="auto"></audio>
+
+  <script>
+    // ========================================
+    // POMODORO TIMER APPLICATION
+    // ========================================
+
+    // ========== DOM Elements ==========
+    const siteHeader = document.querySelector('.site-header');
+    const tabs = document.getElementById('tabs');
+    const tabButtons = [...document.querySelectorAll('.tab')];
+    const hamburger = document.getElementById('hamburger');
+    const mobileMenu = document.getElementById('mobile-menu');
+    const homeScreen = document.getElementById('home-screen');
+    const newScreen = document.getElementById('new-session-screen');
+    const timerScreen = document.getElementById('timer-screen');
+    const saveScreen = document.getElementById('save-screen');
+    const logScreen = document.getElementById('log-screen');
+    const settingsScreen = document.getElementById('settings-screen');
+
+    // New session form elements
+    const studyRange = document.getElementById('study-time-range');
+    const breakRange = document.getElementById('break-time-range');
+    const studyDisplay = document.getElementById('study-time-display');
+    const breakDisplay = document.getElementById('break-time-display');
+    const cyclesInput = document.getElementById('cycles-input');
+    const longBreakField = document.getElementById('long-break-field');
+    const longRange = document.getElementById('long-break-range');
+    const longDisplay = document.getElementById('long-break-display');
+
+    // Timer screen elements
+    const timerSubtitle = document.getElementById('timer-subtitle');
+    const countdownEl = document.getElementById('countdown');
+    const startPauseBtn = document.getElementById('start-pause');
+    const skipBtn = document.getElementById('skip');
+    const endSessionBtn = document.getElementById('end-session');
+    const progressBar = document.getElementById('progress-bar');
+    const cycleIndicator = document.getElementById('cycle-indicator');
+    const animFrame = document.getElementById('anim-frame');
+    const elapsedStats = document.getElementById('elapsed-stats');
+
+    // Save screen elements
+    const saveName = document.getElementById('save-name');
+    const saveDesc = document.getElementById('save-desc');
+    const saveBtn = document.getElementById('save-session-btn');
+    const resumeBtn = document.getElementById('resume-session-btn');
+    const discardBtn = document.getElementById('discard-session-btn');
+    const iconPreview = document.getElementById('icon-preview');
+    const iconPrev = document.getElementById('icon-prev');
+    const iconNext = document.getElementById('icon-next');
+
+    // Log and settings
+    const logList = document.getElementById('log-list');
+    const logSearch = document.getElementById('log-search');
+    const themeName = document.getElementById('theme-name');
+    const themePrev = document.getElementById('theme-prev');
+    const themeNext = document.getElementById('theme-next');
+    const volumeRange = document.getElementById('volume-range');
+    const volumeDisplay = document.getElementById('volume-display');
+    const shortcutsToggle = document.getElementById('shortcuts-toggle');
+    const ding = document.getElementById('ding');
+
+    // ========== Audio System ==========
+    // Web Audio API provides more reliable sound playback than <audio> tag
+    // especially when playing sounds repeatedly or with precise timing
+    let audioContext;  // Main audio processing engine
+    let dingBuffer;    // Pre-loaded audio data for instant playback
+    let lastBeepTime = 0;  // Rate limiting to prevent audio spam
+    
+    function initAudio() {
+      if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        loadDingBuffer();
+      }
+      // Resume audio context if suspended (browsers pause audio until user interaction)
+      if (audioContext && audioContext.state === 'suspended') {
+        audioContext.resume();
+      }
+    }
+    
+    // Modern browsers block audio until user interacts with page
+    // Initialize audio on first click/keypress anywhere on page
+    let audioInitialized = false;
+    function ensureAudioReady() {
+      if (!audioInitialized) {
+        initAudio();
+        audioInitialized = true;
+      }
+    }
+    document.addEventListener('click', ensureAudioReady, { once: true });
+    document.addEventListener('keydown', ensureAudioReady, { once: true });
+    async function loadDingBuffer() {
+      // Pre-load and decode audio file for instant playback later
+      // async/await makes asynchronous code look synchronous and easier to read
+      try {
+        const response = await fetch('assets/sounds/ding.mp3');
+        const arrayBuffer = await response.arrayBuffer();  // Get raw audio data
+        dingBuffer = await audioContext.decodeAudioData(arrayBuffer);  // Decode into playable format
+      } catch(e) {
+        console.error('Failed to load ding buffer:', e);
+      }
+    }
+    function playDingSound(volume = 0.1) {
+      if (!dingBuffer) {
+        console.warn('Ding buffer not loaded, using beep');
+        playBeep(volume);
+        return;
+      }
+      try {
+        if (audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+        const source = audioContext.createBufferSource();
+        const gainNode = audioContext.createGain();
+        source.buffer = dingBuffer;
+        source.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
+        source.start(audioContext.currentTime);
+      } catch(e) {
+        console.error('Ding sound failed:', e);
+        playBeep(volume);
+      }
+    }
+    function playBeep(volume = 0.1) {
+      // Fallback: generate synthetic beep if audio file fails to load
+      // Oscillator creates sound waves programmatically (like a synthesizer)
+      try {
+        initAudio();
+        if (audioContext.state === 'suspended') {
+          audioContext.resume();
+        }
+        const oscillator = audioContext.createOscillator();  // Sound wave generator
+        const gainNode = audioContext.createGain();  // Volume control
+        oscillator.connect(gainNode);  // Connect oscillator to volume
+        gainNode.connect(audioContext.destination);  // Connect volume to speakers
+        oscillator.frequency.setValueAtTime(800, audioContext.currentTime);  // 800Hz tone (pitch)
+        gainNode.gain.setValueAtTime(volume, audioContext.currentTime);  // Set volume
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);  // Fade out
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + 0.5);
+      } catch(e) {
+        console.error('Beep failed:', e);
+      }
+    }
+
+    // Quick navigation buttons
+    document.getElementById('new-session-btn').addEventListener('click', ()=>showTab('new'));
+    document.getElementById('open-log-btn').addEventListener('click', ()=>showTab('log'));
+    document.getElementById('open-settings-btn').addEventListener('click', ()=>showTab('settings'));
+
+    // ========== Mobile Menu ==========
+    hamburger.addEventListener('click', () => {
+      mobileMenu.classList.toggle('open');
+    });
+
+    // Mobile menu tabs
+    mobileMenu.addEventListener('click', (e) => {
+      const t = e.target.closest('.mobile-tab');
+      if (!t) return;
+      mobileMenu.classList.remove('open');
+      showTab(t.dataset.tab);
+    });
+
+    // Close mobile menu on outside click
+    document.addEventListener('click', (e) => {
+      if (!hamburger.contains(e.target) && !mobileMenu.contains(e.target)) {
+        mobileMenu.classList.remove('open');
+      }
+    });
+
+    // ========== Application State ==========
+    // Central object that holds all app data in one place (single source of truth)
+    // This makes it easy to track what's happening and share data between functions
+    let appState = {
+      activeTab: 'home',           // Which screen is currently visible
+      session: null,               // Current study session data (null when no session active)
+      isRunning: false,            // Is timer currently counting down?
+      timerInterval: null,         // Reference to setInterval for the timer loop
+      themeIndex: 0,               // Current theme (0=light, 1=dark)
+      themes: ['light','dark'],
+      icons: ['assets/icons/coffee.svg','assets/icons/lightbulb.svg','assets/icons/laptop.svg','assets/icons/chemistry.svg','assets/icons/clock.svg','assets/icons/pencil.svg','assets/icons/notebook.svg'],
+      iconIndex:0,
+      settingsChanged: false,      // Track unsaved settings to warn user
+      shortcutsEnabled: true
+    };
+
+    async function loadSVG(path){
+      const res=await fetch(path);
+      return res.text();
+    }
+    async function updateIconPreview(){
+      const svgText = await loadSVG(appState.icons[appState.iconIndex]);
+      iconPreview.innerHTML = svgText;
+    }
+
+    // ========== Core Functions ==========
+    // Show/hide sections and manage tab state
+    function showTab(name){
+      // Guard: prevent navigation away from timer during active session
+      if (appState.session && appState.isRunning && name !== 'timer'){
+        alert('Tabs are locked during a study session — stay focused!');
+        return;  // Early return stops function execution
+      }
+
+      // Prevent leaving settings if changes are unsaved
+      if (appState.activeTab === 'settings' && appState.settingsChanged && name !== 'settings'){
+        alert('Please save or cancel your settings changes before leaving.');
+        return;
+      }
+
+      appState.activeTab = name;
+      // Toggle .home class on header for homepage layout (centered title, hidden tabs)
+      if (siteHeader) siteHeader.classList.toggle('home', name === 'home');
+      // Hide all screens first, then show only the requested one
+      [homeScreen,newScreen,timerScreen,saveScreen,logScreen,settingsScreen].forEach(s=>s.style.display='none');
+      if (name==='home') homeScreen.style.display='block';
+      if (name==='new') newScreen.style.display='block';
+      if (name==='timer') timerScreen.style.display='block';
+      if (name==='save') saveScreen.style.display='block';
+      if (name==='log') logScreen.style.display='block';
+      if (name==='settings') settingsScreen.style.display='block';
+
+      tabButtons.forEach(b=>{
+        b.classList.toggle('inactive', b.dataset.tab !== name);
+      });
+
+      const mobileTabButtons = [...document.querySelectorAll('.mobile-tab')];
+      mobileTabButtons.forEach(b=>{
+        b.classList.toggle('inactive', b.dataset.tab !== name);
+      });
+    }
+
+    // Format minutes for display (e.g., "25 min", "1h 30m")
+    function formatMinutesForDisplay(mins){
+      mins = Number(mins) || 0;
+      if (mins < 60) return `${mins} min`;
+      const h = Math.floor(mins/60);
+      const rem = mins % 60;
+      if (rem === 0) return `${h} h`;
+      return `${h}h ${rem}m`;
+    }
+
+    // Initialize UI
+    showTab('home');
+    studyDisplay.textContent = formatMinutesForDisplay(studyRange.value);
+    breakDisplay.textContent = formatMinutesForDisplay(breakRange.value);
+    if (longDisplay) longDisplay.textContent = formatMinutesForDisplay(longRange.value);
+
+    // Show long break input if cycles > 4
+    cyclesInput.addEventListener('input', ()=>{
+      if (Number(cyclesInput.value) > 4) longBreakField.style.display='block'; else longBreakField.style.display='none';
+      // when the long break field appears, make sure its display is correct
+      if (longDisplay) longDisplay.textContent = formatMinutesForDisplay(longRange.value);
+    });
+
+    // mirror sliders
+    studyRange.addEventListener('input', ()=>studyDisplay.textContent = formatMinutesForDisplay(studyRange.value));
+    breakRange.addEventListener('input', ()=>breakDisplay.textContent = formatMinutesForDisplay(breakRange.value));
+    if (longRange) longRange.addEventListener('input', ()=>{ if (longDisplay) longDisplay.textContent = formatMinutesForDisplay(longRange.value); });
+
+    // Restore defaults
+    document.getElementById('restore-defaults').addEventListener('click', (e)=>{
+      studyRange.value=25; breakRange.value=5; cyclesInput.value=4; longBreakField.style.display='none'; longRange.value=15; studyDisplay.textContent = formatMinutesForDisplay(25); breakDisplay.textContent = formatMinutesForDisplay(5); if (longDisplay) longDisplay.textContent = formatMinutesForDisplay(15);
+    });
+
+    // ========== Session Management ==========
+    // Create and start new study session
+    document.getElementById('start-session').addEventListener('click', (e)=>{
+      e.preventDefault();
+      const studyMin = Number(studyRange.value);
+      const breakMin = Number(breakRange.value);
+      const cycles = Math.max(1,Number(cyclesInput.value) || 1);
+      const longBreakMin = Number(longRange ? longRange.value : 15) || 15;
+
+      // Create session object: stores all data about the current study session
+      // Converting minutes to seconds for easier timer calculations
+      appState.session = {
+        studySec: studyMin*60,       // Total study time per cycle (in seconds)
+        breakSec: breakMin*60,       // Short break duration
+        longBreakSec: longBreakMin*60,  // Long break (every 4th cycle)
+        cycles: cycles,              // How many study cycles to complete
+        currentCycle: 1,             // Which cycle we're on now
+        mode: 'study',               // Current mode: 'study' | 'break' | 'longbreak'
+        modeEndTime: null,           // Timestamp when current mode should end
+        elapsedStudyReal:0,          // Actual study time elapsed (for stats)
+        elapsedBreakReal:0,          // Actual break time elapsed (for stats)
+        sessionStart: Date.now(),    // When session started (milliseconds since 1970)
+        paused: false,
+        remaining: null              // Seconds remaining when paused
+      };
+
+      // Prepare timer screen
+      updateTimerUI();
+      lockTabs(true);
+      
+      const theme = appState.themes[appState.themeIndex];
+      startAnim(theme,'study', nextAnimType);
+      nextAnimType = (nextAnimType === 'laptop') ? 'book' : 'laptop';
+
+      showTab('timer');
+      startTimer();
+    });
+
+    // Lock/unlock tabs during active session
+    function lockTabs(lock){
+      // Tabs are locked via appState.isRunning check in showTab()
+    }
+
+    // ========== UI Update Functions ==========
+    
+    // Update the timer screen UI elements based on session data
+    function updateTimerUI(){
+      if (!appState.session) return;
+      const s = appState.session;
+      cycleIndicator.textContent = `Cycle ${s.currentCycle} / ${s.cycles}`;
+      // subtitle depends on mode
+      if (s.mode === 'study') timerSubtitle.textContent = 'Time to Study!';
+      else if (s.mode === 'break') timerSubtitle.textContent = 'Break Time!';
+      else timerSubtitle.textContent = 'Long Break!';
+
+      // Initialize end time on first run (calculate when this mode should finish)
+      if (!s.modeEndTime){
+        const dur = (s.mode === 'study') ? s.studySec : (s.mode==='break' ? s.breakSec : s.longBreakSec);
+        s.modeEndTime = Date.now()+ dur*1000;  // Date.now() returns milliseconds, so multiply by 1000
+      }
+      // Calculate remaining time by comparing end time to current time
+      const remaining = Math.max(0, Math.floor((s.modeEndTime - Date.now())/1000));  // Convert back to seconds
+      s.remaining = remaining;
+      countdownEl.textContent = formatSeconds(remaining);
+
+      // Progress bar calculation: show progress through entire cycle (study + break)
+      // A cycle = one study period + one break period
+      // This is more intuitive than showing progress through just study or just break
+      let modeDur = (s.mode === 'study') ? s.studySec : (s.mode==='break' ? s.breakSec : s.longBreakSec);
+      let cycleDur = s.studySec;
+      let passed = 0;  // Seconds that have elapsed in this cycle
+
+      if (s.mode === 'study'){
+        // Figure out what break comes after this study period
+        let nextBreak = 0;
+        if (s.currentCycle < s.cycles){
+          nextBreak = (s.currentCycle % 4 === 0) ? s.longBreakSec : s.breakSec;  // Every 4th cycle = long break
+        }
+        cycleDur = s.studySec + nextBreak;  // Total cycle time = study + upcoming break
+        passed = s.studySec - remaining;    // How much study time already used
+      } else {
+        // We're in a break: cycle = completed study + current break
+        const breakDur = (s.mode === 'longbreak') ? s.longBreakSec : s.breakSec;
+        cycleDur = s.studySec + breakDur;
+        passed = s.studySec + (breakDur - remaining);  // Study is done + break progress
+      }
+
+      // Calculate percentage: (elapsed / total) * 100, capped at 100%
+      const pct = cycleDur > 0 ? Math.min(100, Math.floor((passed / cycleDur) * 100)) : 100;
+      progressBar.style.width = pct + '%';
+      // Change color: blue during study, lighter blue during break
+      progressBar.style.backgroundColor = (s.mode === 'study') ? 'var(--progress-study)' : 'var(--progress-break)';
+    }
+
+    // ========== Time Formatting Helpers ==========
+    
+    function toMMSS(sec){
+      const m = String(Math.floor(sec/60)).padStart(2,'0');
+      const s = String(sec%60).padStart(2,'0');
+      return `${m}:${s}`;
+    }
+
+    // Display countdown with appropriate format
+    function displayCountdown(seconds){
+      if (seconds >= 3600) return formatSeconds(seconds);
+      return toMMSS(seconds);
+    }
+
+    // Format seconds to readable time string
+    function formatSeconds(sec){
+      if (sec < 0) sec = 0;
+      const h = Math.floor(sec/3600);
+      const m = Math.floor((sec%3600)/60);
+      const s = sec%60;
+      if (h>0) return `${h}h ${m}m ${s}s`;
+      if (m>0) return `${m}m ${s}s`;
+      return `${s}s`;
+    }
+
+    // ========== Timer Control ==========
+    // Pause active timer
+    function pauseTimer(){
+      if (!appState.session) return;
+      clearInterval(appState.timerInterval);
+      appState.timerInterval = null;
+      appState.isRunning = false;
+      // Store remaining time at pause
+      appState.session.pausedRemaining = Math.max(0, Math.floor((appState.session.modeEndTime - Date.now())/1000));
+      startPauseBtn.textContent = 'Start';
+    }
+
+    // Toggle timer play/pause
+    startPauseBtn.addEventListener('click', ()=>{
+      if (!appState.session) return;
+      if (appState.isRunning) pauseTimer(); else startTimer();
+    });
+
+    // Skip to next mode (study->break or break->study)
+    skipBtn.addEventListener('click', ()=>{
+      if (!appState.session) return;
+      // add elapsed time as already tracked; end current mode immediately.
+      // Call handleModeEnd so the mode transition happens instantly whether timer is running or paused.
+      appState.session.modeEndTime = Date.now() - 1000;
+      updateTimerUI();
+      try { handleModeEnd(); } catch(e) { /* safe: ensure skip never throws */ }
+    });
+
+    // End session and go to save screen
+    endSessionBtn.addEventListener('click', ()=>{
+      if (!appState.session) return;
+      // pause timer if running
+      pauseTimer();
+      prepareSaveScreen(true); // always show 'Save Study Session' when ending normally
+      showTab('save');
+    });
+
+    // Handle mode transitions: what happens when timer reaches 0?
+    // Decides whether to start break, go back to study, or end session
+    function handleModeEnd(){
+      if (!appState.session) return;
+      const s = appState.session;
+
+      // Stop the timer loop
+      if (appState.timerInterval){
+        clearInterval(appState.timerInterval);
+        appState.timerInterval = null;
+      }
+      appState.isRunning = false;
+      s.remaining = 0;  // Timer hit zero
+
+      // Study period just finished
+      if (s.mode === 'study'){
+        // Check if this was the final study cycle
+        if (s.currentCycle >= s.cycles){
+          prepareSaveScreen(true);
+          lockTabs(false);
+          showTab('save');
+          return;  // Session complete!
+        }
+
+        // Not done yet - start a break (long break every 4 cycles)
+        s.mode = (s.currentCycle % 4 === 0) ? 'longbreak' : 'break';
+        const dur = (s.mode === 'longbreak') ? s.longBreakSec : s.breakSec;
+        s.modeEndTime = Date.now() + dur*1000;
+
+        // Start break animation
+        const theme= appState.themes[appState.themeIndex];
+        startAnim(theme, 'break', nextAnimType);
+        nextAnimType = (nextAnimType === 'laptop') ? 'book' : 'laptop';  // Alternate animation
+
+        startTimer();  // Start counting down the break
+        lockTabs(true);
+        return;
+      }
+
+      // Break just finished - time to go back to studying
+      if (s.mode === 'break' || s.mode === 'longbreak'){
+        s.currentCycle += 1;  // Increment cycle counter
+        // Check if all cycles complete
+        if (s.currentCycle > s.cycles){
+          prepareSaveScreen(true);
+          lockTabs(false);
+          showTab('save');
+          return;
+        }
+
+        // Start next study period
+        s.mode = 'study';
+        s.modeEndTime = Date.now() + s.studySec*1000;
+
+        // Start study animation
+        const theme= appState.themes[appState.themeIndex];
+        startAnim(theme,'study', nextAnimType);
+        nextAnimType = (nextAnimType === 'laptop') ? 'book' : 'laptop';
+
+        startTimer();  // Start counting down the study period
+        lockTabs(true);
+        return;
+      }
+    }
+
+    let nextAnimType = 'laptop';
+
+    // Start or resume timer: creates interval that runs every 250ms
+    function startTimer(){
+      if (!appState.session) return;
+      if (appState.isRunning) return;  // Already running
+      appState.isRunning = true;
+      startPauseBtn.textContent='Pause';
+
+      // If resuming from pause, restore the end time
+      if (typeof appState.session.pausedRemaining === 'number') {
+        appState.session.modeEndTime = Date.now() + appState.session.pausedRemaining * 1000;
+        delete appState.session.pausedRemaining;  // Clean up
+      } else if (!appState.session.modeEndTime){
+        const d = (appState.session.mode==='study') ? appState.session.studySec : (appState.session.mode==='break' ? appState.session.breakSec : appState.session.longBreakSec);
+        appState.session.modeEndTime = Date.now() + d*1000;
+      }
+
+      let lastTick = Date.now();
+      // setInterval runs this code every 250ms (4 times per second)
+      appState.timerInterval = setInterval(()=>{
+        const s = appState.session;
+        if (!s) return;
+        const now = Date.now();
+        // Track actual elapsed time (for accurate statistics)
+        if (appState.isRunning) {
+          const delta = Math.floor((now - lastTick) / 1000);  // Seconds since last tick
+          if (delta > 0) {
+            if (s.mode === 'study') s.elapsedStudyReal += delta;  // Add to study time
+            else s.elapsedBreakReal += delta;  // Or add to break time
+            lastTick += delta * 1000;
+          }
+        }
+        const remaining = Math.max(0, Math.floor((s.modeEndTime - now)/1000));
+        s.remaining = remaining;
+        updateTimerUI();
+        if (remaining <= 0){
+          playDing();
+          handleModeEnd();
+        }
+      }, 250);
+    }
+
+    // ========== Save & Log Management ==========
+    
+    // Prepare save screen with session details
+    async function prepareSaveScreen(finished){
+      if (!appState.session) return;
+      document.getElementById('save-title').textContent = finished ? 'Save Study Session' : 'You have an unfinished study session';
+      saveName.value=''; saveDesc.value='';
+      // show chosen icon
+      const iconPreview = document.getElementById('icon-preview');
+      // show resume option only if unfinished
+      resumeBtn.style.display = finished ? 'none' : 'inline-block';
+      await updateIconPreview();
+    }
+
+    // Save session to localStorage
+    saveBtn.addEventListener('click', ()=>{
+      if (!saveName.value.trim()){
+        document.getElementById('save-name-error').style.display='block';
+        return;
+      }
+      const s = appState.session;
+      // localStorage: browser's way to save data that persists after page reload
+      // JSON.parse converts string back to JavaScript object
+      const saved = JSON.parse(localStorage.getItem('pomodoro_log') || '[]');
+      saved.push({
+        id: Date.now(),  // Unique ID using timestamp
+        name: saveName.value.trim(),
+        desc: saveDesc.value.trim(),
+        icon: appState.icons[appState.iconIndex],
+        date: new Date().toLocaleString(),
+        studySec: s.elapsedStudyReal,  // Actual time studied
+        breakSec: s.elapsedBreakReal,
+        cycles: s.cycles,
+        completedCycles: s.currentCycle
+      });
+      // JSON.stringify converts JavaScript object to string for storage
+      localStorage.setItem('pomodoro_log', JSON.stringify(saved));
+      // clear session
+      appState.session = null;
+      lockTabs(false);
+      showTab('home');
+      renderLog();
+    });
+
+    discardBtn.addEventListener('click', ()=>{
+      if (confirm('Are you sure you want to discard this session?')){
+        appState.session = null;
+        lockTabs(false);
+        showTab('home');
+      }
+    });
+
+    resumeBtn.addEventListener('click', ()=>{
+      // resume paused session
+      if (!appState.session) return;
+      showTab('timer');
+      startTimer();
+      lockTabs(true);
+    });
+
+    iconPrev.addEventListener('click', async ()=>{
+      appState.iconIndex = (appState.iconIndex - 1 + appState.icons.length) % appState.icons.length;
+      await updateIconPreview();
+    });
+    iconNext.addEventListener('click', async ()=>{
+      appState.iconIndex = (appState.iconIndex + 1) % appState.icons.length;
+      await updateIconPreview();
+    });
+
+    // Render study log: create HTML for each saved session
+    function renderLog(){
+      const items = JSON.parse(localStorage.getItem('pomodoro_log') || '[]');
+      logList.innerHTML = '';  // Clear existing list
+      const q = (logSearch.value||'').toLowerCase();  // Search query
+      // Filter by search term, reverse (newest first), then create HTML for each
+      items.filter(it=>it.name.toLowerCase().includes(q)).reverse().forEach(it=>{
+        // Backward compatibility: calculate cycles for old sessions
+        let completedCycles = it.completedCycles;
+        if (!completedCycles) {
+          // Estimate cycles from time spent (for sessions saved before we tracked this)
+          const totalStudyDone = it.studySec || 0;
+          const studyPerCycle = it.studySec / it.cycles || 1;
+          let cyclesCount = 0;
+          if (totalStudyDone > 0) {
+            cyclesCount = Math.floor(totalStudyDone / studyPerCycle);
+            if (totalStudyDone % studyPerCycle > 0) cyclesCount++;  // Round up partial cycles
+            cyclesCount = Math.min(cyclesCount, it.cycles);  // Don't exceed max cycles
+          }
+          completedCycles = cyclesCount;
+        }
+        
+        const div = document.createElement('div'); div.className='log-item';
+        div.innerHTML = `
+          <div class="log-icon"></div>
+          <div class="log-right">
+            <div style="display:flex; justify-content:space-between"><div><strong>${it.name}</strong><div class="muted small">${it.date}</div></div><div><button class="btn ghost small delete" data-id="${it.id}">Delete</button></div></div>
+            <div class="small">Study time: ${formatSeconds(it.studySec)} • Break time: ${formatSeconds(it.breakSec)} • Cycles: ${completedCycles}/${it.cycles}</div>
+            <div class="muted small">${it.desc ? (it.desc.length>60 ? it.desc.slice(0,60)+'...' : it.desc) : ''}</div>
+          </div>
+        `;
+        logList.appendChild(div);
+        const iconContainer = div.querySelector('.log-icon');
+        fetch(it.icon).then(res=>res.text()).then(svgText=>{
+          iconContainer.innerHTML = svgText;
+        });
+        div.style.cursor = 'pointer';
+        div.addEventListener('click', (e)=>{
+          if (e.target.closest('.delete')) return;
+          showLogModal(it);
+        });
+        div.querySelector('.delete').addEventListener('click', (e)=>{
+            if (confirm('Are you sure you want to delete this study session?')) {
+              deleteLog(it.id);
+            }
+        });
+      });
+    }
+    logSearch.addEventListener('input', renderLog);
+    // initial render
+    renderLog();
+
+    // Calculate statistics: takes array of sessions, returns summary stats
+    function calculateStats(items) {
+      if (items.length === 0) return null;
+      
+      // Initialize counters for all the stats we want to calculate
+      let totalStudyTime = 0;
+      let totalBreakTime = 0;
+      let totalCyclesCompleted = 0;
+      let totalCyclesSet = 0;
+      let longestSession = 0;
+      let longestSessionName = '';
+      const dayStats = {};  // Track time per day of week
+      
+      // Loop through all sessions and accumulate stats
+      items.forEach(it=>{
+        totalStudyTime += it.studySec || 0;
+        totalBreakTime += it.breakSec || 0;
+        totalCyclesSet += it.cycles || 0;
+        
+        // Find longest session
+        if (it.studySec > longestSession) {
+          longestSession = it.studySec;
+          longestSessionName = it.name;
+        }
+        
+        // Group sessions by day of week (Monday, Tuesday, etc.)
+        const date = new Date(it.date);
+        const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });  // e.g., "Monday"
+        if (!dayStats[dayName]) {
+          dayStats[dayName] = 0;  // Initialize if first session on this day
+        }
+        dayStats[dayName] += it.studySec;  // Add to that day's total
+        
+        // Backward compatibility for cycle counting
+        let completedCycles = it.completedCycles;
+        if (!completedCycles) {
+          const totalStudyDone = it.studySec || 0;
+          const studyPerCycle = it.studySec / it.cycles || 1;
+          let cyclesCount = 0;
+          if (totalStudyDone > 0) {
+            cyclesCount = Math.floor(totalStudyDone / studyPerCycle);
+            if (totalStudyDone % studyPerCycle > 0) cyclesCount++;
+            cyclesCount = Math.min(cyclesCount, it.cycles);
+          }
+          completedCycles = cyclesCount;
+        }
+        totalCyclesCompleted += completedCycles || 0;
+      });
+      
+      // Calculate derived stats (averages, ratios, etc.)
+      const avgSessionLength = items.length > 0 ? Math.floor(totalStudyTime / items.length) : 0;
+      const totalTime = totalStudyTime + totalBreakTime;
+      const studyRatio = totalTime > 0 ? Math.round((totalStudyTime / totalTime) * 100) : 0;  // What % was study?
+      const breakRatio = totalTime > 0 ? Math.round((totalBreakTime / totalTime) * 100) : 0;  // What % was break?
+      
+      // Find which day of week has most study time
+      let bestDay = 'N/A';
+      let bestDayTime = 0;
+      for (const [day, time] of Object.entries(dayStats)) {  // Loop through days
+        if (time > bestDayTime) {  // Found a better day?
+          bestDay = day;
+          bestDayTime = time;
+        }
+      }
+      
+      return {
+        sessionCount: items.length,
+        totalStudyTime,
+        totalBreakTime,
+        studyRatio,
+        breakRatio,
+        avgSessionLength,
+        longestSession,
+        longestSessionName,
+        totalCyclesCompleted,
+        totalCyclesSet,
+        bestDay,
+        bestDayTime
+      };
+    }
+
+    // Statistics button
+    document.getElementById('stats-btn').addEventListener('click', ()=>{
+      const items = JSON.parse(localStorage.getItem('pomodoro_log') || '[]');
+      if (items.length === 0){
+        alert('No study sessions to analyze');
+        return;
+      }
+      
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      
+      // Filter items by time period
+      const todayItems = items.filter(it => new Date(it.date) >= todayStart);
+      const monthItems = items.filter(it => new Date(it.date) >= monthStart);
+      
+      // Calculate stats for each period
+      const todayStats = calculateStats(todayItems);
+      const monthStats = calculateStats(monthItems);
+      const allTimeStats = calculateStats(items);
+      
+      // Function to generate stats HTML
+      function generateStatsHTML(stats) {
+        if (!stats) return '<p style="color:var(--muted)">No sessions yet</p>';
+        
+        return `
+          <p><strong>Total Sessions:</strong> ${stats.sessionCount}</p>
+          <p><strong>Total Study Time:</strong> ${formatSeconds(stats.totalStudyTime)}</p>
+          <p><strong>Total Break Time:</strong> ${formatSeconds(stats.totalBreakTime)}</p>
+          <p><strong>Study / Break Ratio:</strong> ${stats.studyRatio}% / ${stats.breakRatio}%</p>
+          <p><strong>Average Session Length:</strong> ${formatSeconds(stats.avgSessionLength)}</p>
+          <p><strong>Longest Session:</strong> ${stats.longestSessionName ? `${stats.longestSessionName} (${formatSeconds(stats.longestSession)})` : formatSeconds(stats.longestSession)}</p>
+          <p><strong>Pomodoros Completed:</strong> ${stats.totalCyclesCompleted} / ${stats.totalCyclesSet}</p>
+          <p><strong>Completion Rate:</strong> ${stats.totalCyclesSet > 0 ? Math.round((stats.totalCyclesCompleted / stats.totalCyclesSet) * 100) : 0}%</p>
+          <p><strong>Most Productive Day:</strong> ${stats.bestDay}${stats.bestDayTime > 0 ? ` (${formatSeconds(stats.bestDayTime)})` : ''}</p>
+        `;
+      }
+      
+      // Build HTML with tabs
+      const statsHTML = `
+        <div class="stats-tabs">
+          <div class="stats-tab active" data-period="today">Today</div>
+          <div class="stats-tab" data-period="month">This Month</div>
+          <div class="stats-tab" data-period="alltime">All-Time</div>
+        </div>
+        <div class="stats-section active" id="stats-today">${generateStatsHTML(todayStats)}</div>
+        <div class="stats-section" id="stats-month">${generateStatsHTML(monthStats)}</div>
+        <div class="stats-section" id="stats-alltime">${generateStatsHTML(allTimeStats)}</div>
+      `;
+      
+      document.getElementById('modal-title').textContent = 'Study Statistics';
+      document.getElementById('modal-details').innerHTML = statsHTML;
+      
+      // Add tab switching functionality
+      document.querySelectorAll('.stats-tab').forEach(tab => {
+        tab.addEventListener('click', (e) => {
+          const period = e.target.dataset.period;
+          
+          // Update active tab
+          document.querySelectorAll('.stats-tab').forEach(t => t.classList.remove('active'));
+          e.target.classList.add('active');
+          
+          // Update active section
+          document.querySelectorAll('.stats-section').forEach(s => s.classList.remove('active'));
+          document.getElementById(`stats-${period}`).classList.add('active');
+        });
+      });
+      
+      document.getElementById('log-modal').style.display = 'block';
+    });
+
+    // Show individual log entry details
+    function showLogModal(item){
+      document.getElementById('modal-title').textContent = item.name;
+      
+      // Calculate completed cycles for old sessions without the field
+      let completedCycles = item.completedCycles;
+      if (!completedCycles) {
+        const totalStudyDone = item.studySec || 0;
+        const studyPerCycle = item.studySec / item.cycles || 1;
+        let cyclesCount = 0;
+        if (totalStudyDone > 0) {
+          cyclesCount = Math.floor(totalStudyDone / studyPerCycle);
+          if (totalStudyDone % studyPerCycle > 0) cyclesCount++;
+          cyclesCount = Math.min(cyclesCount, item.cycles);
+        }
+        completedCycles = cyclesCount;
+      }
+      
+      const details = `
+        <p><strong>Date:</strong> ${item.date}</p>
+        <p><strong>Study Time:</strong> ${formatSeconds(item.studySec)}</p>
+        <p><strong>Break Time:</strong> ${formatSeconds(item.breakSec)}</p>
+        <p><strong>Cycles:</strong> ${completedCycles} out of ${item.cycles}</p>
+        <p><strong>Description:</strong></p>
+        <pre style="white-space: pre-wrap;">${item.desc || 'No description'}</pre>
+      `;
+      document.getElementById('modal-details').innerHTML = details;
+      document.getElementById('log-modal').style.display = 'block';
+    }
+
+    // Delete log entry by ID
+    function deleteLog(id){
+      const items = JSON.parse(localStorage.getItem('pomodoro_log') || '[]');
+      const filtered = items.filter(i=>i.id !== id);
+      localStorage.setItem('pomodoro_log', JSON.stringify(filtered));
+      renderLog();
+    }
+
+    // ========== Settings Management ==========
+    // Theme navigation
+    themePrev.addEventListener('click', ()=>{ appState.themeIndex = (appState.themeIndex-1 + appState.themes.length)%appState.themes.length; updateThemePreview(); appState.settingsChanged = true; });
+    themeNext.addEventListener('click', ()=>{ appState.themeIndex = (appState.themeIndex+1)%appState.themes.length; updateThemePreview(); appState.settingsChanged = true; });
+    function updateThemePreview(){
+      const t = appState.themes[appState.themeIndex];
+      themeName.textContent = t[0].toUpperCase()+t.slice(1);
+      document.body.setAttribute('data-theme', t);
+    }
+    updateThemePreview();
+
+    // Volume control
+    volumeRange.addEventListener('input', ()=>{
+      ding.volume = Number(volumeRange.value)/100;
+      volumeDisplay.textContent = volumeRange.value + '%';
+      appState.settingsChanged = true;
+    });
+    volumeRange.addEventListener('change', ()=>{
+      playDing();
+    });
+    ding.volume = Number(volumeRange.value)/100;
+
+    // Keyboard shortcuts toggle
+    shortcutsToggle.addEventListener('change', ()=>{
+      appState.shortcutsEnabled = shortcutsToggle.checked;
+      appState.settingsChanged = true;
+    });
+
+    document.getElementById('save-settings').addEventListener('click', ()=>{
+      // for simplicity, save minimal settings to localStorage
+      localStorage.setItem('pomodoro_settings', JSON.stringify({theme:appState.themes[appState.themeIndex], volume: Number(volumeRange.value), shortcuts: appState.shortcutsEnabled}));
+      alert('Settings saved');
+      appState.settingsChanged = false;
+      showTab('home');
+    });
+    document.getElementById('cancel-settings').addEventListener('click', ()=>{
+      // reload settings from storage
+      const s = JSON.parse(localStorage.getItem('pomodoro_settings') || '{}');
+      if (s.theme) appState.themeIndex = appState.themes.indexOf(s.theme) || 0;
+      if (s.volume) volumeRange.value = s.volume;
+      appState.shortcutsEnabled = s.shortcuts !== undefined ? s.shortcuts : true;
+      shortcutsToggle.checked = appState.shortcutsEnabled;
+      volumeDisplay.textContent = volumeRange.value + '%';
+      updateThemePreview(); ding.volume = Number(volumeRange.value)/100;
+      appState.settingsChanged = false;
+      showTab('home');
+    });
+    document.getElementById('reset-settings').addEventListener('click', ()=>{
+      // reset to defaults and save
+      appState.themeIndex = 0; volumeRange.value = 60; volumeDisplay.textContent = '60%'; appState.shortcutsEnabled = true; shortcutsToggle.checked = true; updateThemePreview(); ding.volume = 0.6;
+      localStorage.setItem('pomodoro_settings', JSON.stringify({theme:'light', volume: 60, shortcuts: true}));
+      alert('Settings reset to default');
+      appState.settingsChanged = false;
+    });
+
+    // Load saved settings on startup
+    (function loadSavedSettings(){
+      const s = JSON.parse(localStorage.getItem('pomodoro_settings') || '{}');
+      if (s.theme) appState.themeIndex = appState.themes.indexOf(s.theme) || 0;
+      if (s.volume) volumeRange.value = s.volume;
+      appState.shortcutsEnabled = s.shortcuts !== undefined ? s.shortcuts : true;
+      shortcutsToggle.checked = appState.shortcutsEnabled;
+      volumeDisplay.textContent = volumeRange.value + '%';
+      updateThemePreview(); ding.volume = Number(volumeRange.value)/100;
+      appState.settingsChanged = false;
+      initAudio();
+    })();
+
+    // Play ding sound (with rate limiting)
+    function playDing(){
+      const now = Date.now();
+      if (now - lastBeepTime > 200) { // at least 200ms between beeps
+        playDingSound(ding.volume);
+        lastBeepTime = now;
+      }
+    }
+
+    // ========== Animation System ==========
+    const animFrames = {
+      dark:{
+        break:{
+          book:['assets/animations/dark/break/book/01.png', 'assets/animations/dark/break/book/02.png', 'assets/animations/dark/break/book/03.png', 'assets/animations/dark/break/book/04.png'],
+          laptop:['assets/animations/dark/break/laptop/01.png', 'assets/animations/dark/break/laptop/02.png', 'assets/animations/dark/break/laptop/03.png', 'assets/animations/dark/break/laptop/04.png']
+        },
+        study:{
+          book:['assets/animations/dark/study/book/01.png', 'assets/animations/dark/study/book/02.png', 'assets/animations/dark/study/book/03.png', 'assets/animations/dark/study/book/04.png'],
+          laptop:['assets/animations/dark/study/laptop/01.png', 'assets/animations/dark/study/laptop/02.png']
+        }
+      },
+      light:{
+        break:{
+          book:['assets/animations/light/break/book/01.png', 'assets/animations/light/break/book/02.png', 'assets/animations/light/break/book/03.png', 'assets/animations/light/break/book/04.png'],
+          laptop:['assets/animations/light/break/laptop/01.png', 'assets/animations/light/break/laptop/02.png', 'assets/animations/light/break/laptop/03.png', 'assets/animations/light/break/laptop/04.png']
+        },
+        study:{
+          book:['assets/animations/light/study/book/01.png', 'assets/animations/light/study/book/02.png', 'assets/animations/light/study/book/03.png', 'assets/animations/light/study/book/04.png'],
+          laptop:['assets/animations/light/study/laptop/01.png', 'assets/animations/light/study/laptop/02.png']
+        }
+      }
+    };
+
+    let animIndex=0;
+    let animInterval=null;
+
+    // Start animation loop
+    function startAnim(theme,mode,type) {
+      if (!animFrames[theme] || !animFrames[theme][mode] || !animFrames[theme][mode][type]) return;
+      const frames = animFrames[theme][mode][type];
+      animIndex=0;
+      let frameCount=0;
+
+      //determine how many loops we want
+      const totalFrames=24;
+
+      if (animInterval) clearInterval(animInterval);
+
+      animFrame.src = frames[0];
+
+      animInterval = setInterval(()=>{
+        animFrame.src=frames[animIndex];
+        animIndex = (animIndex + 1) % frames.length;
+        frameCount++;
+
+        if(frameCount>=totalFrames){
+          clearInterval(animInterval);
+          animInterval = null;
+          nextAnimType = (type === 'laptop') ? 'book' : 'laptop';
+          startAnim(theme, mode, nextAnimType);
+        }
+      }, 333);
+    }
+
+    // Stop animation
+    function stopAnim() {
+      if(animInterval) clearInterval(animInterval);
+        animInterval = null;
+      }
+
+    // ========== Session Persistence ==========
+    
+    // Override updateTimerUI slightly to show mm:ss when appropriate
+    const originalUpdate = updateTimerUI;
+    updateTimerUI = function(){
+      if (!appState.session) return;
+      const s = appState.session;
+      cycleIndicator.textContent = `Cycle ${s.currentCycle} / ${s.cycles}`;
+      if (s.mode === 'study') timerSubtitle.textContent = 'Time to Study!';
+      else if (s.mode === 'break') timerSubtitle.textContent = 'Break Time!';
+      else timerSubtitle.textContent = 'Long Break!';
+
+      if (!s.modeEndTime){
+        const dur = (s.mode === 'study') ? s.studySec : (s.mode==='break' ? s.breakSec : s.longBreakSec);
+        s.modeEndTime = Date.now()+ dur*1000;
+      }
+      const remaining = Math.max(0, Math.floor((s.modeEndTime - Date.now())/1000));
+      s.remaining = remaining;
+      countdownEl.textContent = displayCountdown(remaining);
+      // progress now reflects the whole cycle (study + break) — 100% == one cycle
+      let modeDur2 = (s.mode === 'study') ? s.studySec : (s.mode==='break' ? s.breakSec : s.longBreakSec);
+      let cycleDur2 = s.studySec;
+      let passed2 = 0;
+      if (s.mode === 'study'){
+        let nextBreak2 = 0;
+        if (s.currentCycle < s.cycles){
+          nextBreak2 = (s.currentCycle % 4 === 0) ? s.longBreakSec : s.breakSec;
+        }
+        cycleDur2 = s.studySec + nextBreak2;
+        passed2 = s.studySec - remaining;
+      } else {
+        const breakDur2 = (s.mode === 'longbreak') ? s.longBreakSec : s.breakSec;
+        cycleDur2 = s.studySec + breakDur2;
+        passed2 = s.studySec + (breakDur2 - remaining);
+      }
+      const pct2 = cycleDur2 > 0 ? Math.min(100, Math.floor((passed2/cycleDur2)*100)) : 100;
+      progressBar.style.width = pct2+ '%';
+      progressBar.style.backgroundColor = (s.mode === 'study') ? 'var(--progress-study)' : 'var(--progress-break)';
+      if (elapsedStats) elapsedStats.textContent = `Study elapsed: ${s.elapsedStudyReal}s • Break elapsed: ${s.elapsedBreakReal}s`;
+    };
+
+    // Save unfinished session on unload so user can resume after refresh
+    window.addEventListener('beforeunload', ()=>{
+      if (appState.session){
+        // store minimal session data
+        const toStore = {session: appState.session, paused: !appState.isRunning};
+        localStorage.setItem('pomodoro_unfinished', JSON.stringify(toStore));
+      }
+    });
+    // On load, check for unfinished session
+    (function checkUnfinished(){
+      // On reload, always discard unfinished session for simplicity
+      localStorage.removeItem('pomodoro_unfinished');
+      showTab('home');
+    })();
+
+    // Small helper: when user clicks tabs in header
+    tabs.addEventListener('click', (e)=>{
+      const t = e.target.closest('.tab');
+      if (!t) return;
+      showTab(t.dataset.tab);
+    });
+
+    // Helper to add pulse animation
+    function addPulse(element){
+      element.classList.add('pulse');
+      setTimeout(()=>element.classList.remove('pulse'), 300);
+    }
+
+    // ========== Keyboard Navigation ==========
+    
+    // Keyboard navigation with arrow keys
+    document.addEventListener('keydown', (e)=>{
+      if (!appState.shortcutsEnabled) return;
+      // Only allow arrow navigation when NOT on home screen
+      if (appState.activeTab === 'home') return;
+      // Also prevent navigation during an active session
+      if (appState.session && appState.isRunning) return;
+
+      const tabOrder = ['home', 'new', 'log', 'settings', 'timer'];
+      const currentIndex = tabOrder.indexOf(appState.activeTab);
+      
+      if (e.key === 'ArrowRight'){
+        e.preventDefault();
+        let nextTab = tabOrder[(currentIndex + 1) % tabOrder.length];
+        // Skip timer tab if not in session
+        if (nextTab === 'timer' && !appState.session) {
+          nextTab = tabOrder[(currentIndex + 2) % tabOrder.length];
+        }
+        showTab(nextTab);
+      } else if (e.key === 'ArrowLeft'){
+        e.preventDefault();
+        let prevTab = tabOrder[(currentIndex - 1 + tabOrder.length) % tabOrder.length];
+        // Skip timer tab if not in session
+        if (prevTab === 'timer' && !appState.session) {
+          prevTab = tabOrder[(currentIndex - 2 + tabOrder.length) % tabOrder.length];
+        }
+        showTab(prevTab);
+      }
+    });
+
+    // Timer screen keyboard shortcuts
+    document.addEventListener('keydown', (e)=>{
+      // Only active on timer screen
+      if (appState.activeTab !== 'timer' || !appState.session || !appState.shortcutsEnabled) return;
+      
+      // Space to toggle play/pause
+      if (e.code === 'Space'){
+        e.preventDefault();
+        addPulse(startPauseBtn);
+        startPauseBtn.click();
+      }
+      // 's' to skip to next mode
+      else if (e.key.toLowerCase() === 's'){
+        e.preventDefault();
+        addPulse(skipBtn);
+        skipBtn.click();
+      }
+      // 'e' to end session
+      else if (e.key.toLowerCase() === 'e'){
+        e.preventDefault();
+        addPulse(endSessionBtn);
+        endSessionBtn.click();
+      }
+    });
+
+    // ========== Event Handlers ==========
+    
+    // Open log button
+    document.getElementById('open-log-btn').addEventListener('click', ()=>{ renderLog(); });
+
+    // Initialize app on home screen
+    showTab('home');
+
+    // Cancel session button
+    document.getElementById('cancel-session').addEventListener('click', (e)=>{
+      showTab('home');
+    });
+
+    // Close modal handlers
+    document.querySelector('.close').addEventListener('click', ()=>{
+      document.getElementById('log-modal').style.display = 'none';
+    });
+    document.getElementById('log-modal').addEventListener('click', (e)=>{
+      if (e.target === document.getElementById('log-modal')) {
+        document.getElementById('log-modal').style.display = 'none';
+      }
+    });
+  </script>
